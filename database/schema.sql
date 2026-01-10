@@ -1,20 +1,21 @@
+
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
--- Enable btree_gist extension for UUID support in GiST indexes
 CREATE EXTENSION IF NOT EXISTS "btree_gist";
+CREATE EXTENSION IF NOT EXISTS "postgis";  -- Required for geography type
 
--- Chargers table
 CREATE TABLE IF NOT EXISTS chargers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     name VARCHAR(255) NOT NULL,
-    location VARCHAR(500),
+    location GEOGRAPHY(POINT, 4326),  -- Specify POINT geometry with SRID 4326
     status VARCHAR(50) DEFAULT 'available',
     version INTEGER DEFAULT 0,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- Bookings table
+-- GiST index for geography
+CREATE INDEX idx_chargers_location ON chargers USING GIST (location);
+
 CREATE TABLE IF NOT EXISTS bookings (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     charger_id UUID NOT NULL REFERENCES chargers(id) ON DELETE CASCADE,
@@ -26,14 +27,10 @@ CREATE TABLE IF NOT EXISTS bookings (
     updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- Create index on charger_id for faster lookups
 CREATE INDEX IF NOT EXISTS idx_bookings_charger_id ON bookings(charger_id);
-
--- Create index on user_id for faster lookups
 CREATE INDEX IF NOT EXISTS idx_bookings_user_id ON bookings(user_id);
 
--- Create exclusion constraint to prevent overlapping bookings
--- This will automatically create a GiST index
+-- Exclusion constraint to prevent overlapping bookings
 ALTER TABLE bookings 
 ADD CONSTRAINT no_overlapping_bookings 
 EXCLUDE USING GIST (
@@ -41,7 +38,7 @@ EXCLUDE USING GIST (
     booking_range WITH &&
 );
 
--- Trigger to update updated_at timestamp
+
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -60,10 +57,28 @@ CREATE TRIGGER update_bookings_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION update_updated_at_column();
 
--- Sample data for testing
+
 INSERT INTO chargers (id, name, location, status, version) 
 VALUES 
-    ('550e8400-e29b-41d4-a716-446655440001', 'Charger A', 'Parking Lot A', 'available', 0),
-    ('550e8400-e29b-41d4-a716-446655440002', 'Charger B', 'Parking Lot B', 'available', 0),
-    ('550e8400-e29b-41d4-a716-446655440003', 'Charger C', 'Parking Lot C', 'available', 0)
+    (
+        '550e8400-e29b-41d4-a716-446655440001', 
+        'Charger A', 
+        ST_GeogFromText('POINT(110.3695 -7.7956)'), 
+        'available', 
+        0
+    ),
+    (
+        '550e8400-e29b-41d4-a716-446655440002', 
+        'Charger B', 
+        ST_GeogFromText('POINT(110.3800 -7.8000)'),  
+        'available', 
+        0
+    ),
+    (
+        '550e8400-e29b-41d4-a716-446655440003', 
+        'Charger C', 
+        ST_GeogFromText('POINT(110.3650 -7.7900)'),  
+        'available', 
+        0
+    )
 ON CONFLICT (id) DO NOTHING;
